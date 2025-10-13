@@ -1,4 +1,4 @@
-# ViBED-Net — How to run the research
+# ViBED-Net: ideo Based Engagement Detection Network Using Face-Aware and Scene-Aware Spatiotemporal Cues
 
 This repository contains notebooks and scripts used for the ViBED-Net engagement-detection experiments. This README explains the recommended execution order and provides copy-paste commands to run the pipeline on macOS (zsh). Run everything from the repository root.
 
