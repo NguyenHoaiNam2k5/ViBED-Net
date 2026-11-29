@@ -15,6 +15,31 @@ This repository contains notebooks and scripts used for the ViBED-Net engagement
 
 > There are other notebooks in the repo (for example `data_preprocess.ipynb`) that may be useful for inspecting or preparing data; the list above is the recommended pipeline order.
 
+## Running on Kaggle
+
+Every pipeline notebook starts with a setup cell. On Kaggle it clones this repository to `/tmp/ViBED-Net` and imports [`vibed_env.py`](vibed_env.py), which finds the dataset and sets every path. You do not need to edit any paths.
+
+1. **Notebook settings:** turn on *Accelerator → GPU T4 x2* (or P100) and turn on *Internet*. Internet is needed to clone the repo, `pip install vidaug` and download the EfficientNet weights.
+2. **Dataset:** use *Add Input* to attach a DAiSEE dataset. It must contain `Labels/AllLabels.csv` and `DataSet/{Train,Validation,Test}` at any depth; the folder is found automatically. If auto-detection fails, set `os.environ["DAISEE_ROOT"]` before the setup cell.
+3. **Import a notebook:** use *File → Import Notebook → GitHub* and paste the link of the notebook you want to run. Then use *Save Version → Save & Run All*.
+
+Where files go on Kaggle:
+
+| What | Path | Saved in the notebook output? |
+|---|---|---|
+| Videos sorted by label (symlinks to `/kaggle/input`) | `/tmp/daisee-separated` | no. It is rebuilt automatically in seconds |
+| Augmented videos | `/kaggle/working/augmented/Train/<label>/Augmented` | yes |
+| Features / labels (`*.pkl`) | `/kaggle/working/efficientNet_features` | yes |
+| Model checkpoints | `/kaggle/working/models` | yes |
+
+A Kaggle session lasts at most 12 hours, so run the pipeline as separate notebooks and pass results through datasets. After each notebook finishes, use *Output → New Dataset* and attach that dataset as an input to the next notebook. Outputs from earlier steps are found automatically in `/kaggle/input`.
+
+1. `daisee-augmentation.ipynb`: separates the classes itself, then writes the augmented videos for classes 0 and 1. Running `daisee-seperate-classes.ipynb` first is optional.
+2. `daisee-efficient-net-v2-feature-extractor.ipynb` and `daisee-efficient-net-v2-feature-extractor-face.ipynb`: attach DAiSEE plus the augmentation output. You can run them in parallel as two Kaggle notebooks. A split whose `.pkl` already exists is skipped, so a notebook that times out can be resumed by attaching its partial output. If you get CUDA out-of-memory, lower `FRAME_CHUNK`.
+3. `daisee-efficient-net-lstm.ipynb` / `daisee-efficient-net-transformer.ipynb`: attach only the outputs of the two extractors. The raw videos are not needed.
+
+Do **not** run `pip install -r requirements.txt` on Kaggle. That file was exported from a macOS environment and would replace Kaggle's preinstalled PyTorch/CUDA. The only extra package needed is `vidaug`, which the augmentation notebook installs.
+
 ## Prerequisites
 
 - Python 3.8+ (adjust if your environment requires a different version)
