@@ -180,6 +180,18 @@ def feature_path(name):
     return p
 
 
+def model_path(name):
+    """Path to a model checkpoint: MODELS_DIR first, then any Kaggle input."""
+    p = os.path.join(MODELS_DIR, name)
+    if os.path.exists(p):
+        return p
+    if ON_KAGGLE:
+        hits = _search_input(name)
+        if hits:
+            return hits[0]
+    return p
+
+
 def feature_exists(name):
     return os.path.exists(feature_path(name))
 

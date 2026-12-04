@@ -37,6 +37,7 @@ A Kaggle session lasts at most 12 hours, so run the pipeline as separate noteboo
 1. `daisee-augmentation.ipynb`: separates the classes itself, then writes the augmented videos for classes 0 and 1. Running `daisee-seperate-classes.ipynb` first is optional.
 2. `daisee-efficient-net-v2-feature-extractor.ipynb` and `daisee-efficient-net-v2-feature-extractor-face.ipynb`: attach DAiSEE plus the augmentation output. You can run them in parallel as two Kaggle notebooks. A split whose `.pkl` already exists is skipped, so a notebook that times out can be resumed by attaching its partial output. If you get CUDA out-of-memory, lower `FRAME_CHUNK`.
 3. `daisee-efficient-net-lstm.ipynb` / `daisee-efficient-net-transformer.ipynb`: attach only the outputs of the two extractors. The raw videos are not needed.
+4. `daisee-inference.ipynb`: predicts the engagement level of new videos. Attach the output of the training notebook (it contains `models/*.pt`) and your videos. Set `MODEL_TYPE` and `VIDEO_PATHS` in the configuration cell. If `VIDEO_PATHS` is empty, it runs on a few DAiSEE Test videos and shows their true labels next to the predictions.
 
 Do **not** run `pip install -r requirements.txt` on Kaggle. That file was exported from a macOS environment and would replace Kaggle's preinstalled PyTorch/CUDA. The only extra package needed is `vidaug`, which the augmentation notebook installs.
 
