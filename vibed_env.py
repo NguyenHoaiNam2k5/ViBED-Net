@@ -104,46 +104,100 @@ def separate_classes(force=False, use_symlinks=None):
 
     if use_symlinks is None:
         use_symlinks = ON_KAGGLE
-    marker = os.path.join(SEPARATED_DIR, ".done")
+    marker = os.path.join(SEPARATED_DIR, SEPARATED_MARKER)
     if os.path.exists(marker) and not force:
         print("Separated dataset already exists:", SEPARATED_DIR)
         return
 
     labels_df = pd.read_csv(labels_csv())
     labels_df.columns = [c.strip() for c in labels_df.columns]
-    label_map = dict(zip(labels_df["ClipID"], labels_df["Engagement"].astype(str)))
+    engagement = pd.to_numeric(labels_df["Engagement"], errors="coerce")
+    # Match by file name WITHOUT extension: some DAiSEE copies store a clip as .mp4
+    # while AllLabels.csv lists it as .avi (or the other way round).
+    label_map, conflicts = {}, 0
+    for clip, eng in zip(labels_df["ClipID"].astype(str), engagement):
+        if pd.isna(eng):
+            continue
+        key = clip_key(clip)
+        if key in label_map and label_map[key] != str(int(eng)):
+            conflicts += 1
+        label_map[key] = str(int(eng))
+    print(f"AllLabels.csv: {len(labels_df)} rows, {len(label_map)} clips with an Engagement label")
+    if conflicts:
+        print(f"[Warning] {conflicts} clips appear more than once with different labels (the last one is used)")
 
+    seen = {}         # clip -> split, to detect a clip present in several splits
+    cross_split = []
     for split in ("Train", "Validation", "Test"):
         destination = os.path.join(SEPARATED_DIR, split)
         os.makedirs(destination, exist_ok=True)
-        missing = 0
+        unlabeled, duplicates, per_class = [], 0, {}
         for dirpath, _, filenames in tqdm(os.walk(_raw_split_dir(split)), desc=split):
-            for fname in filenames:
+            for fname in sorted(filenames):
                 if not fname.lower().endswith(VIDEO_EXTS):
                     continue
-                if fname not in label_map:
-                    missing += 1
+                key = clip_key(fname)
+                if key not in label_map:
+                    unlabeled.append(os.path.join(dirpath, fname))
                     continue
-                dst_dir = os.path.join(destination, label_map[fname])
+                if key in seen and seen[key] != split:
+                    cross_split.append((fname, seen[key], split))
+                seen.setdefault(key, split)
+                lbl = label_map[key]
+                dst_dir = os.path.join(destination, lbl)
                 os.makedirs(dst_dir, exist_ok=True)
                 src_path = os.path.join(dirpath, fname)
                 dst_path = os.path.join(dst_dir, fname)
                 if os.path.lexists(dst_path):
+                    duplicates += 1
                     continue
+                per_class[lbl] = per_class.get(lbl, 0) + 1
                 if use_symlinks:
                     os.symlink(src_path, dst_path)
                 else:
                     shutil.copy2(src_path, dst_path)
-        if missing:
-            print(f"[{split}] {missing} videos had no label and were skipped")
+        print(f"[{split}] videos per class: {dict(sorted(per_class.items()))}, "
+              f"total {sum(per_class.values())}, no label: {len(unlabeled)}, duplicates: {duplicates}")
+        if unlabeled:
+            with open(os.path.join(SEPARATED_DIR, f"unlabeled_{split}.txt"), "w") as f:
+                f.write("\n".join(unlabeled))
+            print(f"    first unlabeled files: {[os.path.basename(p) for p in unlabeled[:3]]} "
+                  f"(full list in {SEPARATED_DIR}/unlabeled_{split}.txt)")
+
+    if cross_split:
+        print(f"[Warning] {len(cross_split)} clips are in more than one split, e.g. {cross_split[:3]}")
 
     open(marker, "w").close()
     print("Separated dataset ready:", SEPARATED_DIR)
 
 
+SEPARATED_MARKER = ".done_v2"   # bump when the separation logic changes, so old trees are rebuilt
+
+
+def clip_key(name):
+    """Clip id used to match a video file with AllLabels.csv: base name without extension."""
+    return os.path.splitext(os.path.basename(str(name).strip()))[0]
+
+
 def ensure_separated():
-    if not os.path.exists(os.path.join(SEPARATED_DIR, ".done")):
+    if not os.path.exists(os.path.join(SEPARATED_DIR, SEPARATED_MARKER)):
         separate_classes()
+
+
+def augmented_videos(label):
+    """Full paths of all augmented videos of a Train class, sorted by file name.
+    Collected from AUGMENTED_WRITE_DIR and from every attached Kaggle input, so the
+    output of several (resumed) augmentation runs can be used together."""
+    label = str(label)
+    dirs = [os.path.join(AUGMENTED_WRITE_DIR, label, "Augmented")]
+    if ON_KAGGLE:
+        dirs += _search_input("augmented", "Train", label, "Augmented")
+    found = {}
+    for d in dirs:
+        if os.path.isdir(d):
+            for v in list_videos(d):
+                found.setdefault(v, os.path.join(d, v))
+    return [found[v] for v in sorted(found)]
 
 
 def augmented_dir(label):

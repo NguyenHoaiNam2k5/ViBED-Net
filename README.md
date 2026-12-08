@@ -34,9 +34,20 @@ Where files go on Kaggle:
 
 A Kaggle session lasts at most 12 hours, so run the pipeline as separate notebooks and pass results through datasets. After each notebook finishes, use *Output → New Dataset* and attach that dataset as an input to the next notebook. Outputs from earlier steps are found automatically in `/kaggle/input`.
 
-1. `daisee-augmentation.ipynb`: separates the classes itself, then writes the augmented videos for classes 0 and 1. Running `daisee-seperate-classes.ipynb` first is optional.
-2. `daisee-efficient-net-v2-feature-extractor.ipynb` and `daisee-efficient-net-v2-feature-extractor-face.ipynb`: attach DAiSEE plus the augmentation output. You can run them in parallel as two Kaggle notebooks. A split whose `.pkl` already exists is skipped, so a notebook that times out can be resumed by attaching its partial output. If you get CUDA out-of-memory, lower `FRAME_CHUNK`.
+1. `daisee-augmentation.ipynb`: separates the classes itself, then writes the augmented Train videos (`AUG_PER_VIDEO`, default 15 copies per class-0 video and 3 per class-1 video).
+   - Runs on CPU only, so set *Accelerator → None*. Videos are processed in parallel on all CPU cores.
+   - Copies that already exist, in the working dir or in an attached input, are skipped. If the run times out, attach its output and run it again; the outputs of all runs are used together.
+   - Each copy is seeded, so a rerun produces the same videos.
+   - Running `daisee-seperate-classes.ipynb` first is optional.
+2. `daisee-efficient-net-v2-feature-extractor.ipynb` and `daisee-efficient-net-v2-feature-extractor-face.ipynb`: attach DAiSEE plus every augmentation output. You can run them in parallel as two Kaggle notebooks.
+   - Progress is checkpointed every 200 videos. A notebook that times out can be resumed by attaching its partial output.
+   - Besides features and labels, each split writes `daisee_<split>_video_names*.pkl`, which says which video every row comes from.
+   - If you get CUDA out-of-memory, lower `FRAME_CHUNK`.
 3. `daisee-efficient-net-lstm.ipynb` / `daisee-efficient-net-transformer.ipynb`: attach only the outputs of the two extractors. The raw videos are not needed.
+   - They check that the full-frame and face features come from the same videos, in the same order.
+   - Set `USE_AUGMENTED = False` to train on the original videos only.
+
+Labels are matched to video files by clip id without the extension, so a clip stored as `.mp4` while `AllLabels.csv` lists it as `.avi` is still used. The separation step prints the videos per class for every split and writes any unlabeled files to `unlabeled_<split>.txt`.
 4. `daisee-inference.ipynb`: predicts the engagement level of new videos. Attach the output of the training notebook (it contains `models/*.pt`) and your videos. Set `MODEL_TYPE` and `VIDEO_PATHS` in the configuration cell. If `VIDEO_PATHS` is empty, it runs on a few DAiSEE Test videos and shows their true labels next to the predictions.
 
 Do **not** run `pip install -r requirements.txt` on Kaggle. That file was exported from a macOS environment and would replace Kaggle's preinstalled PyTorch/CUDA. The only extra package needed is `vidaug`, which the augmentation notebook installs.
