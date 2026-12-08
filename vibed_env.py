@@ -26,8 +26,25 @@ that contains "DataSet" and "Labels".
 import glob
 import os
 import shutil
+import time
 
 ON_KAGGLE = os.path.isdir("/kaggle/input")
+
+# Kaggle stops a session after 12 hours, and work cut off that way may not reach the
+# notebook output. Long notebooks therefore stop on their own when this budget is used
+# up, so the version finishes normally and its output (including checkpoints) is saved.
+# The clock starts when this module is first imported, i.e. in the setup cell.
+SESSION_START = time.time()
+TIME_BUDGET_HOURS = float(os.environ.get("VIBED_TIME_BUDGET_HOURS", "11.5"))
+
+
+def hours_left():
+    """Hours left in the time budget of this session."""
+    return TIME_BUDGET_HOURS - (time.time() - SESSION_START) / 3600
+
+
+def out_of_time(margin_hours=0.0):
+    return hours_left() <= margin_hours
 REPO_DIR = os.path.dirname(os.path.abspath(__file__))
 KAGGLE_INPUT = "/kaggle/input"
 KAGGLE_WORKING = "/kaggle/working"
@@ -257,3 +274,4 @@ def print_env():
     print("AUGMENTED_WRITE  :", AUGMENTED_WRITE_DIR)
     print("FEATURES_DIR     :", FEATURES_DIR)
     print("MODELS_DIR       :", MODELS_DIR)
+    print("TIME_BUDGET      :", f"{TIME_BUDGET_HOURS} h (long notebooks stop on their own after this)")

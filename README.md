@@ -47,6 +47,8 @@ A Kaggle session lasts at most 12 hours, so run the pipeline as separate noteboo
    - They check that the full-frame and face features come from the same videos, in the same order.
    - Set `USE_AUGMENTED = False` to train on the original videos only.
 
+**12-hour sessions.** Augmentation, both feature extractors and inference stop on their own when the session reaches `TIME_BUDGET_HOURS` (11.5 h by default, set in `vibed_env.py` or with the environment variable `VIBED_TIME_BUDGET_HOURS`). They print `[stop] ...` instead of being killed, so the version finishes normally and its output, including every checkpoint, is saved. To continue, create a dataset from that output, attach it and run the notebook again; finished work is skipped. The training notebooks take one to two hours and do not need this.
+
 Labels are matched to video files by clip id without the extension, so a clip stored as `.mp4` while `AllLabels.csv` lists it as `.avi` is still used. The separation step prints the videos per class for every split and writes any unlabeled files to `unlabeled_<split>.txt`.
 4. `daisee-inference.ipynb`: predicts the engagement level of new videos. Attach the output of the training notebook (it contains `models/*.pt`) and your videos. Set `MODEL_TYPE` and `VIDEO_PATHS` in the configuration cell. If `VIDEO_PATHS` is empty, it runs on a few DAiSEE Test videos and shows their true labels next to the predictions.
 
