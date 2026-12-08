@@ -110,6 +110,18 @@ def labels_csv():
     return os.path.join(DAISEE_ROOT, "Labels", "AllLabels.csv")
 
 
+def label_csvs():
+    """AllLabels.csv first, then the per-split label files that exist."""
+    paths = [labels_csv()]
+    for split in ("Train", "Validation", "Test"):
+        p = os.path.join(DAISEE_ROOT, "Labels", f"{split}Labels.csv")
+        if os.path.isfile(p):
+            paths.append(p)
+        else:
+            print(f"[Note] {p} not found, using the other label files only")
+    return paths
+
+
 def separate_classes(force=False, use_symlinks=None):
     """
     Build SEPARATED_DIR/{split}/{Engagement label}/<video>.
@@ -126,29 +138,39 @@ def separate_classes(force=False, use_symlinks=None):
         print("Separated dataset already exists:", SEPARATED_DIR)
         return
 
-    labels_df = pd.read_csv(labels_csv())
-    labels_df.columns = [c.strip() for c in labels_df.columns]
-    engagement = pd.to_numeric(labels_df["Engagement"], errors="coerce")
-    # Match by file name WITHOUT extension: some DAiSEE copies store a clip as .mp4
-    # while AllLabels.csv lists it as .avi (or the other way round).
-    label_map, conflicts = {}, 0
-    for clip, eng in zip(labels_df["ClipID"].astype(str), engagement):
-        if pd.isna(eng):
-            continue
-        key = clip_key(clip)
-        if key in label_map and label_map[key] != str(int(eng)):
-            conflicts += 1
-        label_map[key] = str(int(eng))
-    print(f"AllLabels.csv: {len(labels_df)} rows, {len(label_map)} clips with an Engagement label")
+    # DAiSEE ships four label files and none of them is complete:
+    # AllLabels.csv misses 143 Test clips (61 of them are in TestLabels.csv), while
+    # TrainLabels.csv / ValidationLabels.csv miss clips that AllLabels.csv has.
+    # Where two files label the same clip they agree, so take the union.
+    label_map, conflicts = {}, []
+    for csv_path in label_csvs():
+        labels_df = pd.read_csv(csv_path)
+        labels_df.columns = [c.strip() for c in labels_df.columns]
+        engagement = pd.to_numeric(labels_df["Engagement"], errors="coerce")
+        added = 0
+        for clip, eng in zip(labels_df["ClipID"].astype(str), engagement):
+            if pd.isna(eng):
+                continue
+            # Match by file name WITHOUT extension: some DAiSEE copies store a clip
+            # as .mp4 while the csv lists it as .avi (or the other way round).
+            key, lbl = clip_key(clip), str(int(eng))
+            if key not in label_map:
+                label_map[key] = lbl
+                added += 1
+            elif label_map[key] != lbl:
+                conflicts.append((key, label_map[key], lbl, os.path.basename(csv_path)))
+        print(f"{os.path.basename(csv_path)}: {len(labels_df)} rows, {added} clips not in the files read before")
+    print(f"Engagement labels for {len(label_map)} clips in total")
     if conflicts:
-        print(f"[Warning] {conflicts} clips appear more than once with different labels (the last one is used)")
+        print(f"[Warning] {len(conflicts)} clips have different labels in different files "
+              f"(the first file read wins), e.g. {conflicts[:3]}")
 
     seen = {}         # clip -> split, to detect a clip present in several splits
     cross_split = []
     for split in ("Train", "Validation", "Test"):
         destination = os.path.join(SEPARATED_DIR, split)
         os.makedirs(destination, exist_ok=True)
-        unlabeled, duplicates, per_class = [], 0, {}
+        unlabeled, duplicates, per_class, placed = [], 0, {}, set()
         for dirpath, _, filenames in tqdm(os.walk(_raw_split_dir(split)), desc=split):
             for fname in sorted(filenames):
                 if not fname.lower().endswith(VIDEO_EXTS):
@@ -165,10 +187,13 @@ def separate_classes(force=False, use_symlinks=None):
                 os.makedirs(dst_dir, exist_ok=True)
                 src_path = os.path.join(dirpath, fname)
                 dst_path = os.path.join(dst_dir, fname)
-                if os.path.lexists(dst_path):
+                if dst_path in placed:
                     duplicates += 1
                     continue
+                placed.add(dst_path)
                 per_class[lbl] = per_class.get(lbl, 0) + 1
+                if os.path.lexists(dst_path):   # left over from an older run
+                    continue
                 if use_symlinks:
                     os.symlink(src_path, dst_path)
                 else:
@@ -188,11 +213,11 @@ def separate_classes(force=False, use_symlinks=None):
     print("Separated dataset ready:", SEPARATED_DIR)
 
 
-SEPARATED_MARKER = ".done_v2"   # bump when the separation logic changes, so old trees are rebuilt
+SEPARATED_MARKER = ".done_v3"   # bump when the separation logic changes, so old trees are rebuilt
 
 
 def clip_key(name):
-    """Clip id used to match a video file with AllLabels.csv: base name without extension."""
+    """Clip id used to match a video file with the label csvs: base name without extension."""
     return os.path.splitext(os.path.basename(str(name).strip()))[0]
 
 
@@ -239,6 +264,18 @@ def list_labels(split_dir):
     return sorted((d for d in os.listdir(split_dir) if d.isdigit()), key=int)
 
 
+_warned_multi = set()
+
+
+def _pick_input(name, hits):
+    """First hit; warn once if several attached inputs contain a file with this name."""
+    if len(hits) > 1 and name not in _warned_multi:
+        _warned_multi.add(name)
+        print(f"[Warning] {name} is in {len(hits)} attached inputs, using {hits[0]}:\n    "
+              + "\n    ".join(hits) + "\n    Remove the outdated input if this is the wrong one.")
+    return hits[0]
+
+
 def feature_path(name):
     """Path to a feature/label pickle: FEATURES_DIR first, then any Kaggle input."""
     p = os.path.join(FEATURES_DIR, name)
@@ -247,7 +284,7 @@ def feature_path(name):
     if ON_KAGGLE:
         hits = _search_input(name)
         if hits:
-            return hits[0]
+            return _pick_input(name, hits)
     return p
 
 
@@ -259,7 +296,7 @@ def model_path(name):
     if ON_KAGGLE:
         hits = _search_input(name)
         if hits:
-            return hits[0]
+            return _pick_input(name, hits)
     return p
 
 
